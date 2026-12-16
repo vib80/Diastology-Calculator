@@ -90,12 +90,17 @@ function grade2Input() {
 test("standard pathway stays indeterminate when a required finding is not measured", () => {
   const missingCore = gradeStandard({ eReduced: "absent", eeIncreased: "absent" });
   assert.equal(missingCore.indeterminate, true);
-  assert.deepEqual(missingCore.missing, ["TR velocity or PASP"]);
+  assert.equal(missingCore.grade, "Indeterminate");
+  assert.equal(missingCore.lap, null);
+  assert.ok(missingCore.missing.includes("TR velocity or PASP"));
+  assert.ok(missingCore.missing.includes("LARS"));
   assert.notEqual(missingCore.grade, "Normal diastolic function");
 
   const oneAbnormalGap = gradeStandard({ eReduced: "present", eeIncreased: "absent" });
   assert.equal(oneAbnormalGap.indeterminate, true);
-  assert.deepEqual(oneAbnormalGap.missing, ["TR velocity or PASP"]);
+  assert.equal(oneAbnormalGap.lap, null);
+  assert.ok(oneAbnormalGap.missing.includes("TR velocity or PASP"));
+  assert.ok(oneAbnormalGap.missing.includes("E/A ratio"));
 
   const needEa = gradeStandard({ ...core, eReduced: "present" });
   assert.equal(needEa.grade, "Indeterminate");
@@ -132,7 +137,15 @@ test("second-stage controls appear only after the core branch needs them", () =>
   assert.equal(needsSecond({ ...grade2Input(), eaBand: "ge2" }), false);
   assert.equal(needsSecond({ ...core, eReduced: "present", eaBand: "le08" }), false);
   assert.equal(needsSecond({ ...core, eReduced: "present" }), false);
-  assert.equal(needsSecond({ eReduced: "present", eeIncreased: "absent" }), false);
+  assert.equal(needsSecond({ eReduced: "present", eeIncreased: "absent" }), true);
+  assert.equal(
+    needsSecond({ eReduced: "present", eeIncreased: "absent", trIncreased: "unknown", eaBand: "mid" }),
+    true,
+  );
+  assert.equal(
+    needsSecond({ eReduced: "present", eeIncreased: "present", trIncreased: "unknown" }),
+    true,
+  );
   assert.equal(needsSecond({ ...core, eReduced: "present", eaBand: "mid" }), true);
   assert.equal(needsSecond({ ...core, eReduced: "present", eeIncreased: "present" }), true);
   assert.equal(

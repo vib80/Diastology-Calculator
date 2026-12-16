@@ -33,7 +33,7 @@ The tests encode each Figure 3, 4, 5, 6, and 8 branch used by the calculator, pl
 ## What the calculator applies
 
 - Figure 2, presence of diastolic dysfunction, reported alongside the Figure 3 grade
-- Figure 3, sinus-rhythm LAP and grade, including second-stage parameters and the footnote supplemental methods
+- Figure 3, sinus-rhythm LAP and grade, including second-stage parameters and the footnote supplemental methods. A core variable that was not measured is completed as both normal and abnormal. A grade or LAP is reported only when every completion agrees. If the completions share a LAP but not a grade, the grade is indeterminate and the LAP is reported (Section 12). Pulmonary vein S/D is not used to prove or exclude elevated LAP when LVEF is preserved (Section 11)
 - Table 6 age-specific e' limits and Table 5 age-specific E/A floors, used only when that option is turned on
 - Figure 4, moderate or severe mitral annular calcification
 - Figure 5 / Table 7, heart transplant recipients in sinus rhythm

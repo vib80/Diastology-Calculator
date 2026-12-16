@@ -34,6 +34,16 @@ const SCENARIOS = [
         ["ge2", "≥ 2"],
       ]),
       { type: "heading", text: "Second-stage findings", show: "needSecond:yes" },
+      choice(
+        "lvef",
+        "LVEF (pulmonary vein S/D is unreliable when this is preserved)",
+        [
+          ["unknown", "Not specified"],
+          ["preserved", "Preserved"],
+          ["reduced", "Reduced"],
+        ],
+        "needSecond:yes",
+      ),
       tri("larsLow", "LARS ≤ 18%", "needSecond:yes"),
       tri("sdLow", "Pulmonary vein S/D ≤ 0.67", "needSecond:yes"),
       tri("laviHigh", "LAVi > 34 mL/m²", "needSecond:yes"),
