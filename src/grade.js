@@ -66,44 +66,174 @@ const STANDARD_SECOND = [
   { key: "ivrtShort", missing: "IVRT", criterion: "IVRT ≤ 70 ms" },
 ];
 
-const NORMAL_LAP_CLASSES = new Set(["normal-df", "grade1", "normal-lap"]);
-
 /**
- * Figure 3 (Nagueh et al., J Am Soc Echocardiogr. 2025;38:537-569) partitions
- * a fully measured study into: all normal; reduced e' only; only E/e' or only
- * TR/PASP or any two abnormal; all three abnormal. The figure has no box for
- * a core variable that was not measured.
- *
- * Each missing variable is completed once as normal and once as abnormal.
- * A grade or a LAP class is reported only when every completion produces it.
- * Section 12 says to report LAP when the grade itself cannot be assigned, so
- * a shared LAP with more than one grade stays "Indeterminate grade".
+ * Figure 3 has no box for an unmeasured core variable. The grade is assigned
+ * only when every completion (each missing variable tried as normal and as
+ * abnormal) produces that same grade. LAP is stepwise, after Lababidi et al.,
+ * Circulation 2025: if the measured core variables do not already determine
+ * LAP, the Figure 3 second-stage rule is applied (≥1 abnormal tie-breaker
+ * means increased LAP; a measured tie-breaker that is not abnormal means
+ * normal LAP). An unmeasured value is never treated as normal.
  *
  * e, ee, tr: "abnormal" | "normal" | "missing"
- * ea: "low" (at or below the grade-1 floor) | "high" | "missing"
+ * ea: "low" | "high" | "missing" (high means above the grade-1 floor)
+ * eaDetail: "low" | "mid" | "ge2" | "missing"
  * second: "elevated" | "normal" | "unavailable"
  */
-export function resolveFigure3({ e, ee, tr, ea, second }) {
+export function resolveFigure3({ e, ee, tr, ea, eaDetail, second }) {
+  const detail = eaDetail || (ea === "low" ? "low" : ea === "missing" ? "missing" : "mid");
+  const missingCount = [e, ee, tr].filter((state) => state === "missing").length;
   const completions = expandCore([e, ee, tr]);
   const branches = completions.map((filled) => figure3Branch(filled, ea));
   const expandNeedEa = branches.some((branch) => branch !== "need-ea");
-  const classes = completions.flatMap((filled) =>
-    classesFor(figure3Branch(filled, ea), second, expandNeedEa),
+  if (!expandNeedEa && branches[0] === "need-ea") {
+    return decision({
+      action: "need-ea",
+      grade: "Indeterminate",
+      lap: null,
+      indeterminate: true,
+      missingCore: false,
+      stepwise: false,
+      classes: ["need-ea"],
+      branches,
+    });
+  }
+  const outcomes = completions.flatMap((filled) =>
+    outcomesFor(figure3Branch(filled, ea), detail, second, expandNeedEa),
   );
-  const action = actionFor(classes, branches);
-  return {
-    action,
-    classes: [...new Set(classes)],
-    branches: [...new Set(branches)],
-    ambiguous: action === "indeterminate" || action === "lap-normal-grade-ambiguous",
-  };
+  const grades = [...new Set(outcomes.map((item) => item.grade))];
+  const laps = [...new Set(outcomes.map((item) => item.lap))];
+  const classes = [...new Set(outcomes.map((item) => item.className))];
+  const unanimousGrade = grades.length === 1 ? grades[0] : null;
+  const unanimousLap = laps.length === 1 ? laps[0] : null;
+  const usedSecondStage = branches.includes("second");
+
+  if (unanimousGrade) {
+    return decision({
+      action: actionForGrade(unanimousGrade),
+      grade: unanimousGrade,
+      lap: lapWording(unanimousLap, unanimousGrade, detail),
+      indeterminate: unanimousGrade === "Indeterminate grade",
+      missingCore: missingCount > 0,
+      stepwise: false,
+      usedSecondStage,
+      classes,
+      branches,
+    });
+  }
+
+  let lapClass = unanimousLap;
+  let stepwise = false;
+  if (
+    lapClass == null &&
+    missingCount > 0 &&
+    missingCount < 3 &&
+    (second === "elevated" || second === "normal")
+  ) {
+    lapClass = second === "normal" ? "normal" : "elevated";
+    stepwise = true;
+  }
+  if (lapClass == null) {
+    return decision({
+      action: "indeterminate",
+      grade: "Indeterminate",
+      lap: null,
+      indeterminate: true,
+      missingCore: missingCount > 0,
+      stepwise: false,
+      usedSecondStage,
+      classes,
+      branches,
+    });
+  }
+  return decision({
+    action: "indeterminate-grade",
+    grade: "Indeterminate grade",
+    lap: lapWording(lapClass, null, detail),
+    indeterminate: true,
+    missingCore: missingCount > 0,
+    stepwise,
+    usedSecondStage,
+    classes,
+    branches,
+  });
+}
+
+export function missingCoreNote(result) {
+  if (!result?.missingCore) return null;
+  const rule = "The 2025 guideline gives no explicit rule for missing core variables.";
+  if (result.lap == null) {
+    return `A core variable was not measured. ${rule} Tie-breakers were unavailable or inconclusive, so LAP is indeterminate.`;
+  }
+  if (result.stepwise || result.usedSecondStage) {
+    const how = result.supplemental
+      ? "LAP was estimated from a supplemental method because the second-stage parameters were unavailable or inconclusive."
+      : "LAP was estimated stepwise from the second-stage parameters.";
+    return `A core variable was not measured. ${how} ${rule}`;
+  }
+  return `A core variable was not measured. ${rule}`;
 }
 
 export function figure3NeedsSecond(spec) {
-  const mid = resolveFigure3({ ...spec, second: "unavailable" }).action;
-  const up = resolveFigure3({ ...spec, second: "elevated" }).action;
-  const down = resolveFigure3({ ...spec, second: "normal" }).action;
-  return up !== mid || down !== mid;
+  if ([spec.e, spec.ee, spec.tr].every((state) => state === "missing")) return false;
+  const mid = resolveFigure3({ ...spec, second: "unavailable" });
+  const up = resolveFigure3({ ...spec, second: "elevated" });
+  const down = resolveFigure3({ ...spec, second: "normal" });
+  return mid.grade !== up.grade || mid.grade !== down.grade || mid.lap !== up.lap || mid.lap !== down.lap;
+}
+
+function decision(fields) {
+  return {
+    supplemental: false,
+    usedSecondStage: false,
+    ...fields,
+  };
+}
+
+function actionForGrade(grade) {
+  if (grade === "Normal diastolic function") return "normal-df";
+  if (grade === "Grade 1") return "grade1";
+  if (grade === "Normal LAP") return "normal-lap";
+  if (grade === "Indeterminate grade") return "indeterminate-grade";
+  return "elevated";
+}
+
+function outcomesFor(branch, eaDetail, second, expandNeedEa) {
+  if (branch === "normal-df") {
+    return [{ grade: "Normal diastolic function", lap: "normal", className: "normal-df" }];
+  }
+  if (branch === "grade1") return [{ grade: "Grade 1", lap: "normal", className: "grade1" }];
+  if (branch === "elevated") return [elevatedOutcome(eaDetail)];
+  if (branch === "need-ea" && !expandNeedEa) {
+    return [{ grade: "need-ea", lap: null, className: "need-ea" }];
+  }
+  if (branch === "need-ea") {
+    return [
+      { grade: "Grade 1", lap: "normal", className: "grade1" },
+      ...outcomesFor("second", eaDetail, second, true),
+    ];
+  }
+  if (second === "elevated") return [elevatedOutcome(eaDetail)];
+  if (second === "normal") return [{ grade: "Normal LAP", lap: "normal", className: "normal-lap" }];
+  return [
+    { grade: "Normal LAP", lap: "normal", className: "normal-lap" },
+    elevatedOutcome(eaDetail),
+  ];
+}
+
+function elevatedOutcome(eaDetail) {
+  if (eaDetail === "ge2") return { grade: "Grade 3", lap: "elevated", className: "elevated" };
+  if (eaDetail === "missing") {
+    return { grade: "Indeterminate grade", lap: "elevated", className: "elevated" };
+  }
+  return { grade: "Grade 2", lap: "elevated", className: "elevated" };
+}
+
+function lapWording(lapClass, grade, eaDetail) {
+  if (lapClass === "normal") return "Normal";
+  if (grade === "Grade 3" || eaDetail === "ge2") return "Marked increase";
+  if (grade === "Grade 2" || eaDetail === "low" || eaDetail === "mid") return "Mild to moderate increase";
+  return "Increased";
 }
 
 function expandCore(states) {
@@ -134,29 +264,6 @@ function figure3Branch(filled, ea) {
   return "second";
 }
 
-function classesFor(branch, second, expandNeedEa) {
-  if (branch === "normal-df") return ["normal-df"];
-  if (branch === "grade1") return ["grade1"];
-  if (branch === "elevated") return ["elevated"];
-  if (branch === "need-ea" && !expandNeedEa) return ["need-ea"];
-  if (branch === "need-ea") return ["grade1", ...secondClasses(second)];
-  return secondClasses(second);
-}
-
-function secondClasses(second) {
-  if (second === "elevated") return ["elevated"];
-  if (second === "normal") return ["normal-lap"];
-  return ["normal-lap", "elevated"];
-}
-
-function actionFor(classes, branches) {
-  if (branches.every((branch) => branch === "need-ea")) return "need-ea";
-  const unique = [...new Set(classes)];
-  if (unique.length === 1) return unique[0];
-  if (unique.every((item) => NORMAL_LAP_CLASSES.has(item))) return "lap-normal-grade-ambiguous";
-  return "indeterminate";
-}
-
 const AFIB_CORE = [
   { key: "afibE", missing: "Mitral E velocity", criterion: "Mitral E velocity ≥ 100 cm/s" },
   { key: "afibEe", missing: "Septal E/e'", criterion: "Septal E/e' > 11" },
@@ -185,6 +292,7 @@ function coreSpec(input) {
     ee: asState(core[1]),
     tr: asState(core[2]),
     ea: ea === "le08" ? "low" : ea === "unknown" ? "missing" : "high",
+    eaDetail: ea === "le08" ? "low" : ea === "ge2" ? "ge2" : ea === "unknown" ? "missing" : "mid",
     eaBand: ea,
   };
 }
@@ -239,7 +347,10 @@ export function gradeStandard(input = {}) {
   const criteria = present.map((item) => item.criterion);
   const needs = figure3NeedsSecond(spec);
   const second = needs ? secondFromFindings(input) : secondFromFindings({});
-  const decision = resolveFigure3({ ...spec, second: needs ? second.status : "unavailable" });
+  const decision = resolveFigure3({
+    ...spec,
+    second: needs ? second.status : "unavailable",
+  });
 
   const byEa = (lead, extraCriteria = [], note = null) => {
     const names = [...criteria, ...extraCriteria];
@@ -285,6 +396,8 @@ export function gradeStandard(input = {}) {
     second.unknown.length && (second.present.length || second.absent.length)
       ? "Unmeasured second-stage findings were not counted as normal."
       : null;
+  const gapNote = missingCoreNote(decision);
+  const secondNames = second.present.map((item) => item.criterion);
 
   if (decision.action === "normal-df") {
     return report({
@@ -313,69 +426,55 @@ export function gradeStandard(input = {}) {
   }
   if (decision.action === "elevated") {
     const lead = gap.length
-      ? `A second-stage finding is abnormal. The unmeasured core finding (${gap.join(", ")}) does not change the conclusion: every Figure 3 completion has increased LAP.`
+      ? `Every completion of the unmeasured core finding (${gap.join(", ")}) has the same increased-LAP grade.`
       : "A second-stage finding is abnormal.";
-    return byEa(
-      lead,
-      second.present.map((item) => item.criterion),
-      secondNote,
-    );
+    return byEa(lead, secondNames, joinNotes(secondNote, gapNote));
   }
   if (decision.action === "normal-lap") {
     const lead = gap.length
-      ? `Filling in ${gap.join(", ")} either way still uses the second-stage branch. `
+      ? `Filling in ${gap.join(", ")} either way still gives normal LAP. `
       : "";
     return report({
       grade: "Normal LAP",
       lap: "Normal",
       reason: `${lead}The core findings do not establish elevated LAP, and every second-stage finding that was measured is not abnormal. This is not grade 1.`,
       criteria,
-      note: [secondNote, partialSecond].filter(Boolean).join(" ") || null,
+      note: joinNotes(secondNote, partialSecond, gapNote),
     });
   }
-  if (decision.action === "lap-normal-grade-ambiguous") {
+  if (decision.action === "indeterminate-grade") {
     return report({
       grade: "Indeterminate grade",
-      lap: "Normal",
-      reason: ambiguousGradeReason(decision, gap),
-      criteria,
+      lap: decision.lap,
+      reason: indeterminateGradeReason(decision, gap),
+      criteria: decision.lap === "Normal" ? criteria : [...criteria, ...secondNames],
       indeterminate: true,
       ambiguous: true,
       missing: stillNeeded(spec, decision, second, needs),
-      note: [secondNote, "Section 12: LAP is reported when the diastolic grade cannot be assigned."]
-        .filter(Boolean)
-        .join(" "),
+      note: joinNotes(secondNote, gapNote, "Section 12: the grade is indeterminate and the LAP status is reported."),
     });
   }
 
   return indeterminate(indeterminateReason(decision, gap, second), stillNeeded(spec, decision, second, needs), {
     criteria,
     ambiguous: true,
-    note: secondNote,
+    note: joinNotes(secondNote, gapNote),
   });
 }
 
-function ambiguousGradeReason(decision, gap) {
-  const classes = new Set(decision.classes);
-  const parts = [
-    "The Figure 3 completions that remain possible do not assign the same grade.",
-  ];
-  if (gap.length) parts.push(`${gap.join(", ")} was not measured.`);
-  if (classes.has("normal-df") && classes.has("grade1")) {
-    parts.push(
-      "If e' is normal, diastolic function is normal. If e' is reduced and E/A is at or below the grade-1 floor, the grade is 1. Both have normal LAP.",
-    );
-  } else if (classes.has("normal-df")) {
-    parts.push(
-      "One completion is normal diastolic function. The other has normal LAP on the second-stage branch and is not called normal diastolic function.",
-    );
-  } else if (classes.has("grade1")) {
-    parts.push(
-      "One completion is grade 1. The other has normal LAP and is not grade 1, because grade 1 requires reduced e' to be the only core abnormality.",
-    );
+function joinNotes(...parts) {
+  return parts.filter(Boolean).join(" ") || null;
+}
+
+function indeterminateGradeReason(decision, gap) {
+  const gapText = gap.length ? `${gap.join(", ")} was not measured. ` : "";
+  if (decision.stepwise && decision.lap === "Normal") {
+    return `${gapText}The measured core findings do not determine LAP for every possible value of the unmeasured finding. The tie-breakers that were measured are not abnormal, so LAP is normal. The completions do not all assign the same grade.`;
   }
-  parts.push("LAP is normal on every completion.");
-  return parts.join(" ");
+  if (decision.stepwise) {
+    return `${gapText}The measured core findings do not determine LAP for every possible value of the unmeasured finding. A tie-breaker meets the elevated cutoff, so LAP is increased. The completions do not all assign the same grade.`;
+  }
+  return `${gapText}The completions do not assign the same grade. LAP is ${decision.lap} on every completion.`;
 }
 
 function indeterminateReason(decision, gap, second) {
@@ -392,7 +491,7 @@ function indeterminateReason(decision, gap, second) {
     );
   } else if (classes.has("normal-lap") && classes.has("elevated")) {
     parts.push(
-      "A second-stage parameter below the cutoff supports normal LAP only on the branch that uses those parameters. If the unmeasured core finding is abnormal as well, all three are abnormal and Figure 3 calls LAP increased without the second stage.",
+      "The tie-breakers were not available, so LAP was not taken from an assumed value of the unmeasured core finding.",
     );
   } else if (second.status === "unavailable") {
     parts.push(
@@ -403,9 +502,13 @@ function indeterminateReason(decision, gap, second) {
 }
 
 function stillNeeded(spec, decision, second, needs) {
-  const missing = coreMissingLabels(spec);
-  if (spec.ea === "missing" && decision.classes.includes("grade1")) missing.push("E/A ratio");
-  if (needs && second.status === "unavailable") {
+  const missing = [];
+  if (decision.grade === "Indeterminate" || decision.grade === "Indeterminate grade") {
+    missing.push(...coreMissingLabels(spec));
+  }
+  if (spec.ea === "missing" && decision.classes?.includes("grade1")) missing.push("E/A ratio");
+  if (spec.ea === "missing" && decision.lap && decision.lap !== "Normal") missing.push("E/A ratio");
+  if (needs && second.status === "unavailable" && decision.lap == null) {
     missing.push(...second.unknown.map((item) => item.missing));
   }
   return [...new Set(missing)];

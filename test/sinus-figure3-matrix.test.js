@@ -37,7 +37,7 @@ const LITERALS = [
   ["NAM", "high", "none", "Indeterminate", null, true],
   ["ANM", "high", "positive", "Grade 2", "Mild to moderate increase", false],
   ["ANM", "high", "negative", "Normal LAP", "Normal", false],
-  ["ANM", "low", "positive", "Indeterminate", null, true],
+  ["ANM", "low", "positive", "Indeterminate grade", "Mild to moderate increase", true],
   ["ANM", "low", "negative", "Indeterminate grade", "Normal", true],
   ["AMN", "high", "positive", "Grade 2", "Mild to moderate increase", false],
   ["NMA", "high", "negative", "Normal LAP", "Normal", false],
@@ -48,10 +48,10 @@ const LITERALS = [
   // Before the fix, gradeStandard stayed indeterminate even with LARS abnormal,
   // and assessStandard called Normal LAP when LAVi was not increased.
   ["AAM", "high", "positive", "Grade 2", "Mild to moderate increase", false],
-  ["AAM", "high", "negative", "Indeterminate", null, true],
+  ["AAM", "high", "negative", "Indeterminate grade", "Normal", true],
   ["AAM", "ge2", "positive", "Grade 3", "Marked increase", false],
-  ["AMA", "low", "negative", "Indeterminate", null, true],
-  ["MAA", "high", "negative", "Indeterminate", null, true],
+  ["AMA", "low", "negative", "Indeterminate grade", "Normal", true],
+  ["MAA", "high", "negative", "Indeterminate grade", "Normal", true],
   ["MAA", "high", "positive", "Grade 2", "Mild to moderate increase", false],
 
   // Only one core variable measured.
@@ -59,22 +59,22 @@ const LITERALS = [
   // makes every completion increased LAP. A negative one does not, because
   // the two missing values can still make all three abnormal.
   ["AMM", "high", "positive", "Grade 2", "Mild to moderate increase", false],
-  ["AMM", "low", "positive", "Indeterminate", null, true],
-  ["AMM", "high", "negative", "Indeterminate", null, true],
+  ["AMM", "low", "positive", "Indeterminate grade", "Mild to moderate increase", true],
+  ["AMM", "high", "negative", "Indeterminate grade", "Normal", true],
   ["MAM", "high", "positive", "Grade 2", "Mild to moderate increase", false],
-  ["MMA", "high", "negative", "Indeterminate", null, true],
+  ["MMA", "high", "negative", "Indeterminate grade", "Normal", true],
 
   // One or two measured normal, nothing abnormal. Normal diastolic function
   // remains possible, so an abnormal tie-breaker cannot raise LAP.
   // E/A at or below 0.8 with e' the missing variable: both completions have
   // normal LAP (normal diastolic function, or grade 1). The grade is ambiguous.
-  ["NNM", "high", "positive", "Indeterminate", null, true],
+  ["NNM", "high", "positive", "Indeterminate grade", "Mild to moderate increase", true],
   ["NNM", "high", "negative", "Indeterminate grade", "Normal", true],
   ["NNM", "high", "none", "Indeterminate", null, true],
   ["MNN", "low", "none", "Indeterminate grade", "Normal", true],
   ["MNN", "high", "none", "Indeterminate", null, true],
   ["MNN", "high", "negative", "Indeterminate grade", "Normal", true],
-  ["NMM", "high", "positive", "Indeterminate", null, true],
+  ["NMM", "high", "positive", "Indeterminate grade", "Mild to moderate increase", true],
   ["MMM", "missing", "positive", "Indeterminate", null, true],
 ];
 
@@ -345,36 +345,74 @@ test("second-stage fields are shown only when they can change the Figure 3 resul
   );
 });
 
-test("resolver marks the grade-ambiguous and LAP-conflicting patterns", () => {
-  const agreed = resolveFigure3({
-    e: "normal",
-    ee: "abnormal",
-    tr: "missing",
-    ea: "high",
-    second: "elevated",
-  });
-  assert.equal(agreed.action, "elevated");
-  assert.equal(agreed.ambiguous, false);
+test("hybrid rule: grade stays unanimous, incomplete LAP uses the tie-breakers", () => {
+  const expectBoth = (numeric, bedside, grade, lap) => {
+    for (const out of [assessStandard(numeric), gradeStandard(bedside)]) {
+      assert.equal(out.grade, grade);
+      assert.equal(out.lap ?? null, lap);
+      if (grade === "Indeterminate" || grade === "Indeterminate grade") {
+        assert.equal(out.indeterminate, true);
+      }
+    }
+  };
+  const note = /no explicit rule for missing core variables/i;
 
-  const conflict = resolveFigure3({
-    e: "abnormal",
-    ee: "abnormal",
-    tr: "missing",
-    ea: "high",
-    second: "normal",
-  });
-  assert.equal(conflict.action, "indeterminate");
-  assert.equal(conflict.ambiguous, true);
-  assert.ok(conflict.classes.includes("elevated"));
-  assert.ok(conflict.classes.includes("normal-lap"));
+  const eOnly = { septalEPrime: 5, ea: 0.8 };
+  const eOnlyBed = {
+    eReduced: "present",
+    eeIncreased: "unknown",
+    trIncreased: "unknown",
+    eaBand: "le08",
+  };
+  expectBoth(eOnly, eOnlyBed, "Indeterminate", null);
+  expectBoth({ ...eOnly, lars: 18 }, { ...eOnlyBed, larsLow: "present" }, "Indeterminate grade", "Mild to moderate increase");
+  expectBoth({ ...eOnly, lavi: 34 }, { ...eOnlyBed, laviHigh: "absent" }, "Indeterminate grade", "Normal");
+  assert.match(assessStandard({ ...eOnly, lars: 18 }).note, note);
+  assert.match(gradeStandard({ ...eOnlyBed, larsLow: "present" }).note, note);
+  assert.match(gradeStandard({ ...eOnlyBed, larsLow: "present" }).note, /stepwise/i);
 
-  const gradeOnly = resolveFigure3({
-    e: "missing",
-    ee: "normal",
-    tr: "normal",
-    ea: "low",
-    second: "unavailable",
+  const two = { septalEPrime: 5, averageEe: 15, ea: 1.2 };
+  const twoBed = {
+    eReduced: "present",
+    eeIncreased: "present",
+    trIncreased: "unknown",
+    eaBand: "mid",
+  };
+  expectBoth({ ...two, lars: 18 }, { ...twoBed, larsLow: "present" }, "Grade 2", "Mild to moderate increase");
+  expectBoth({ ...two, lavi: 30 }, { ...twoBed, laviHigh: "absent" }, "Indeterminate grade", "Normal");
+  assert.match(assessStandard({ ...two, lavi: 30 }).note, note);
+
+  const split = { septalEPrime: 8, lateralEPrime: 10, averageEe: 15, ea: 1.2 };
+  const splitBed = {
+    eReduced: "absent",
+    eeIncreased: "present",
+    trIncreased: "unknown",
+    eaBand: "mid",
+  };
+  expectBoth({ ...split, lars: 18 }, { ...splitBed, larsLow: "present" }, "Grade 2", "Mild to moderate increase");
+  expectBoth({ ...split, lavi: 30 }, { ...splitBed, laviHigh: "absent" }, "Normal LAP", "Normal");
+
+  const allNormal = assessStandard({
+    septalEPrime: 8,
+    lateralEPrime: 10,
+    averageEe: 8,
+    tr: 2.2,
+    lars: 12,
   });
-  assert.equal(gradeOnly.action, "lap-normal-grade-ambiguous");
-  assert.equal(gradeOnly.ambiguous, true);
+  assert.equal(allNormal.grade, "Normal diastolic function");
+  assert.equal(allNormal.lap, "Normal");
+  assert.equal(allNormal.note, null);
+  assert.equal(
+    gradeStandard({
+      eReduced: "present",
+      eeIncreased: "present",
+      trIncreased: "present",
+      eaBand: "ge2",
+    }).grade,
+    "Grade 3",
+  );
+  assert.equal(
+    assessStandard({ septalEPrime: 5, averageEe: 8, tr: 2.2, ea: 0.8, lars: 10 }).grade,
+    "Grade 1",
+  );
 });

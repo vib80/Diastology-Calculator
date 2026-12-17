@@ -16,7 +16,7 @@
  * Blank measurements are missing. They are never treated as normal.
  */
 
-import { figure3NeedsSecond, resolveFigure3 } from "./grade.js";
+import { figure3NeedsSecond, missingCoreNote, resolveFigure3 } from "./grade.js";
 
 export const GUIDELINE = {
   authors: "Nagueh SF, Sanborn DY, Oh JK, et al.",
@@ -607,14 +607,16 @@ export function assessStandard(input = {}) {
     ee: stateOf(ee.increased),
     tr: stateOf(tr.increased),
     ea: ea === null ? "missing" : lowEa ? "low" : "high",
+    eaDetail: ea === null ? "missing" : lowEa ? "low" : ea >= 2 ? "ge2" : "mid",
   };
   const needs = figure3NeedsSecond(spec);
-  const secondResult = needs ? resolveSecondStage(input, criteria, ea, dd, ageNote) : null;
-  const decision = resolveFigure3({
-    ...spec,
-    second: classifySecond(secondResult),
-  });
+  const scoreSecond = needs || (missing.length > 0 && missing.length < 3);
+  const secondResult = scoreSecond ? resolveSecondStage(input, criteria, ea, dd, ageNote) : null;
+  const classified = classifySecond(secondResult);
+  const decision = resolveFigure3({ ...spec, second: classified.status });
+  decision.supplemental = classified.source === "supplemental";
   const gap = missing.map(([name]) => name);
+  const gapNote = missingCoreNote(decision);
 
   if (decision.action === "normal-df") {
     const figure2Note =
@@ -671,25 +673,33 @@ export function assessStandard(input = {}) {
     });
   }
 
-  if (decision.action === "elevated" || decision.action === "normal-lap") {
-    const sentence = gap.length
-      ? `The unmeasured value of ${gap.join(" and ")} does not change the Figure 3 branch: every completion ${
-          decision.action === "elevated" ? "has increased LAP" : "uses the second-stage parameters"
-        }.`
-      : "";
-    return withLead(secondResult, sentence);
+  if (missing.length === 0 && (decision.action === "elevated" || decision.action === "normal-lap" || decision.action === "indeterminate")) {
+    return secondResult;
   }
 
-  if (decision.action === "lap-normal-grade-ambiguous") {
+  if (decision.action === "elevated" || decision.action === "normal-lap") {
+    const sentence =
+      decision.action === "elevated"
+        ? `Every completion of the unmeasured value of ${gap.join(" and ")} has the same increased-LAP grade.`
+        : `Filling in ${gap.join(" and ")} either way still gives normal LAP.`;
+    return withLead(secondResult, sentence, gapNote);
+  }
+
+  if (decision.action === "indeterminate-grade") {
+    const reason = decision.stepwise
+      ? decision.lap === "Normal"
+        ? `${gap.join(" and ")} was not measured. The measured core variables do not determine LAP for every possible value. The tie-breakers that were measured are not abnormal, so LAP is normal. The diastolic grade is indeterminate.`
+        : `${gap.join(" and ")} was not measured. The measured core variables do not determine LAP for every possible value. A tie-breaker meets the elevated cutoff, so LAP is increased. The diastolic grade is indeterminate.`
+      : `${gap.join(" and ")} was not measured. The completions do not assign the same grade. LAP is ${decision.lap} on every completion.`;
     return result({
       grade: "Indeterminate grade",
-      lap: "Normal",
-      reason: `${ambiguousLapReason(decision, gap)} Section 12 says to report LAP when the grade cannot be assigned.`,
+      lap: decision.lap,
+      reason: `${reason} Section 12 says to report LAP when the grade cannot be assigned.`,
       criteria,
-      note: [ageNote, secondResult?.note].filter(Boolean).join(" ") || null,
+      note: [ageNote, secondResult?.note, gapNote].filter(Boolean).join(" ") || null,
       figure: "Figure 3",
       indeterminate: true,
-      extra: { figure2: dd, ambiguous: true, classes: decision.classes },
+      extra: { figure2: dd, ambiguous: true, classes: decision.classes, stepwise: decision.stepwise },
     });
   }
 
@@ -699,57 +709,36 @@ export function assessStandard(input = {}) {
     conflictingReason(decision, gap),
     "Figure 3",
     criteria,
-    [ageNote, secondResult?.note].filter(Boolean).join(" ") || null,
+    [ageNote, secondResult?.note, gapNote].filter(Boolean).join(" ") || null,
     { figure2: dd, ambiguous: true, classes: decision.classes },
   );
 }
 
 function classifySecond(out) {
-  if (!out) return "unavailable";
-  if (out.grade === "Normal LAP" && out.lap === "Normal") return "normal";
+  if (!out) return { status: "unavailable", source: "none" };
+  const source = out.figure === "Figure 3 footnote" ? "supplemental" : "second";
+  if (out.grade === "Normal LAP" && out.lap === "Normal") return { status: "normal", source };
   if (
     out.lap === "Increased" ||
     out.lap === "Mild to moderate increase" ||
     out.lap === "Marked increase"
   ) {
-    return "elevated";
+    return { status: "elevated", source };
   }
-  return "unavailable";
+  return { status: "unavailable", source: "none" };
 }
 
-function withLead(out, sentence) {
-  if (!sentence) return out;
+function withLead(out, sentence, gapNote) {
   return result({
     grade: out.grade,
     lap: out.lap,
     reason: `${sentence} ${out.reason}`,
     criteria: out.criteria,
-    note: out.note,
+    note: [out.note, gapNote].filter(Boolean).join(" ") || null,
     figure: out.figure,
     indeterminate: out.indeterminate,
     extra: out.extra,
   });
-}
-
-function ambiguousLapReason(decision, gap) {
-  const classes = new Set(decision.classes);
-  const parts = ["The remaining Figure 3 completions do not assign the same grade."];
-  if (gap.length) parts.push(`${gap.join(" and ")} was not measured.`);
-  if (classes.has("normal-df") && classes.has("grade1")) {
-    parts.push(
-      "If e' is normal, diastolic function is normal. If e' is reduced and E/A is at or below the grade-1 floor, the grade is 1. Both have normal LAP.",
-    );
-  } else if (classes.has("normal-df")) {
-    parts.push(
-      "One completion is normal diastolic function. The other has normal LAP on the second-stage branch and is not called normal diastolic function.",
-    );
-  } else if (classes.has("grade1")) {
-    parts.push(
-      "One completion is grade 1. The other has normal LAP and is not grade 1.",
-    );
-  }
-  parts.push("LAP is normal on every completion.");
-  return parts.join(" ");
 }
 
 function conflictingReason(decision, gap) {
@@ -766,7 +755,7 @@ function conflictingReason(decision, gap) {
     );
   } else if (classes.has("normal-lap") && classes.has("elevated")) {
     parts.push(
-      "A second-stage parameter below the cutoff supports normal LAP only on the branch that uses those parameters. If every unmeasured core variable is also abnormal, all three are abnormal and Figure 3 calls LAP increased without the second stage.",
+      "The tie-breakers were not available, so LAP was not taken from an assumed value of the unmeasured core variable.",
     );
   } else {
     parts.push(
