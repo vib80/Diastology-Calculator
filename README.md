@@ -20,7 +20,7 @@ python3 -m http.server 4173
 
 Then open `http://127.0.0.1:4173/`.
 
-Each finding starts as not measured. Mark present or absent only when that finding was assessed. Not measured is never treated as normal.
+Each finding starts as not measured. Mark present or absent only when that finding was assessed. On the atrial fibrillation, mitral annular calcification, pulmonary hypertension, and heart-transplant paths, not measured is never treated as normal. On the sinus-rhythm path, a core finding marked not measured is treated as not abnormal, matching ASE EchoGuide (`https://echoguide.asecho.org/lvdf-diastology`). E/e′ is not graded when e′ was not measured.
 
 ## Test
 
@@ -33,7 +33,7 @@ The tests encode each Figure 3, 4, 5, 6, and 8 branch used by the calculator, pl
 ## What the calculator applies
 
 - Figure 2, presence of diastolic dysfunction, reported alongside the Figure 3 grade
-- Figure 3, sinus-rhythm LAP and grade, including second-stage parameters and the footnote supplemental methods. A diastolic grade is reported only when every completion of an unmeasured core variable gives that same grade. If the measured core variables do not already determine LAP, LAP is estimated stepwise from the Figure 3 tie-breakers (LARS, LAVi, IVRT, and pulmonary vein S/D). Pulmonary vein S/D is not used alone when LVEF is preserved (Section 11). When the grade is indeterminate and LAP is known, both are reported (Section 12). The 2025 guideline states no explicit missing-core rule; the output says so
+- Figure 3, sinus-rhythm LAP and grade, aligned with ASE EchoGuide on the paths that calculator can express. A core variable marked not measured is treated as not abnormal, and the branch is chosen from the abnormal count among the measured core variables. If e′ is not measured and E/e′ was entered, the result is “Verify measurements. E/e′ cannot be calculated without e′” and no grade is assigned. Second-stage findings are LARS ≤ 18%, pulmonary vein S/D ≤ 0.67, LAVi > 34 mL/m², or IVRT ≤ 70 ms. Pulmonary vein S/D is not used alone when LVEF is preserved (Section 11). If those second-stage findings are unavailable, supplemental methods are used: PR end-diastolic velocity ≥ 2 m/s, PA diastolic pressure ≥ 16 mm Hg, mitral L-wave ≥ 50 cm/s, Ar−A > 30 ms, or a Valsalva E/A decrease ≥ 50%. One positive supplemental method grades LAP from E/A. None positive gives normal LAP. If supplemental methods are also unavailable, the result is indeterminate. Two exceptions stay with Figure 3 rather than EchoGuide: isolated increased TR/PASP, with e′ and E/e′ normal, still uses the second stage and adds the caution “Isolated increased TR/PASP: exclude non-cardiac pulmonary hypertension before applying this algorithm.” EchoGuide redirects that leaf to a pulmonary-hypertension path. A second E/A question after supplemental methods is not shown when E/A was already entered; that earlier E/A is reused. The bedside form also offers “Not available” for supplemental methods, which EchoGuide does not, and that choice is indeterminate.
 - Table 6 age-specific e' limits and Table 5 age-specific E/A floors, used only when that option is turned on
 - Figure 4, moderate or severe mitral annular calcification
 - Figure 5 / Table 7, heart transplant recipients in sinus rhythm

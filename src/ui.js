@@ -7,6 +7,7 @@ import {
   gradePh,
   gradeStandard,
   needsSecond,
+  needsSupplemental,
 } from "./grade.js";
 
 const MEASURED_NOTE =
@@ -22,7 +23,10 @@ const SCENARIOS = [
       "Do not use this path for severe primary MR, any mitral stenosis, moderate or severe MAC, atrial fibrillation, LVAD, noncardiac pulmonary hypertension, heart transplant, or pericardial constriction.",
     evaluate: gradeStandard,
     fields: [
-      { type: "note", html: MEASURED_NOTE },
+      {
+        type: "note",
+        html: "Each finding starts as not measured. On this sinus-rhythm path, a core finding marked not measured is treated as not abnormal, matching EchoGuide. E/e′ is not used when e′ was not measured.",
+      },
       { type: "heading", text: "Core findings" },
       tri("eReduced", "Reduced e' (septal ≤ 6, lateral ≤ 7, or average ≤ 6.5 cm/s)"),
       tri("eeIncreased", "Increased E/e' (septal ≥ 15, lateral ≥ 13, or average ≥ 14)"),
@@ -48,6 +52,22 @@ const SCENARIOS = [
       tri("sdLow", "Pulmonary vein S/D ≤ 0.67", "needSecond:yes"),
       tri("laviHigh", "LAVi > 34 mL/m²", "needSecond:yes"),
       tri("ivrtShort", "IVRT ≤ 70 ms", "needSecond:yes"),
+      { type: "heading", text: "Supplemental methods", show: "needSupplemental:yes" },
+      {
+        type: "note",
+        show: "needSupplemental:yes",
+        html: "Used when the second-stage findings are not available or are unreliable. Positive if any of these is present: PR end-diastolic velocity ≥ 2 m/s, PA diastolic pressure ≥ 16 mm Hg, mitral L-wave ≥ 50 cm/s, Ar−A &gt; 30 ms, or Valsalva E/A decrease ≥ 50%. If E/A was entered above, that value is reused.",
+      },
+      choice(
+        "supplemental",
+        "Supplemental methods",
+        [
+          ["unknown", "Not available"],
+          ["yes", "Yes, ≥ 1 present"],
+          ["no", "No, none present"],
+        ],
+        "needSupplemental:yes",
+      ),
     ],
   },
   {
@@ -251,11 +271,15 @@ function applyVisibility(form) {
       const actual =
         key === "afibCore"
           ? String(afibCore)
-          : key === "needSecond"
+            : key === "needSecond"
             ? needsSecond(data)
               ? "yes"
               : "no"
-            : String(data[key] ?? "");
+            : key === "needSupplemental"
+              ? needsSupplemental(data)
+                ? "yes"
+                : "no"
+              : String(data[key] ?? "");
       return expected.split("|").includes(actual);
     });
     el.classList.toggle("hidden", !visible);
