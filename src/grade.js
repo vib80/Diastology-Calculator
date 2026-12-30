@@ -310,11 +310,21 @@ function coreAssessed(input) {
   };
 }
 
+function incompleteNormalE(assessed) {
+  return (
+    assessed.e === "absent" &&
+    assessed.abnormal.length === 0 &&
+    (assessed.ee === "unknown" || assessed.tr === "unknown")
+  );
+}
+
 /** Missing core findings count as not abnormal, matching EchoGuide. */
 export function needsSecond(input) {
   const assessed = coreAssessed(input);
   if (assessed.e === "unknown" && assessed.ee !== "unknown") return false;
+  if (assessed.e === "unknown" && assessed.ee === "unknown") return false;
   if (!assessed.measured) return false;
+  if (incompleteNormalE(assessed)) return true;
   const count = assessed.abnormal.length;
   if (count === 0 || count === 3) return false;
   const onlyReducedE = count === 1 && assessed.e === "present";
@@ -369,6 +379,7 @@ const ISOLATED_TR_CAUTION =
   "Isolated increased TR/PASP: exclude non-cardiac pulmonary hypertension before applying this algorithm.";
 const EE_WITHOUT_E =
   "Verify measurements. E/e' cannot be calculated without e'.";
+const INSUFFICIENT_DATA = "Insufficient data for grading LV diastolic function";
 
 function supplementalChoice(input) {
   if (input.supplemental === "yes" || input.supplemental === "no") return input.supplemental;
@@ -420,20 +431,18 @@ export function gradeStandard(input = {}) {
   if (assessed.e === "unknown" && assessed.ee !== "unknown") {
     return indeterminate(EE_WITHOUT_E, ["Reduced e'"], { grade: "Verify measurements" });
   }
-  if (!assessed.measured) {
-    return indeterminate(
-      "No core findings have been measured. An unmeasured finding is not counted as abnormal, and an empty form is not graded.",
-      assessed.core.map((item) => item.missing),
-    );
+  if (assessed.e === "unknown" && assessed.ee === "unknown") {
+    return indeterminate(INSUFFICIENT_DATA, ["Reduced e'", "Increased E/e'"], {
+      grade: INSUFFICIENT_DATA,
+    });
   }
 
   const count = assessed.abnormal.length;
-  if (count === 0) {
+  if (count === 0 && assessed.ee === "absent" && assessed.tr === "absent") {
     return report({
       grade: "Normal diastolic function",
       lap: "Normal",
-      reason:
-        "No measured core finding is abnormal. A core finding marked not measured is treated as not abnormal.",
+      reason: "e', E/e', and TR velocity or PASP were measured and none is abnormal.",
     });
   }
   if (count === 3) {

@@ -25,7 +25,7 @@ const SCENARIOS = [
     fields: [
       {
         type: "note",
-        html: "Each finding starts as not measured. On this sinus-rhythm path, a core finding marked not measured is treated as not abnormal, matching EchoGuide. E/e′ is not used when e′ was not measured.",
+        html: "Each finding starts as not measured. On this sinus-rhythm path, a core finding marked not measured is treated as not abnormal, matching EchoGuide. Normal diastolic function requires e′, E/e′, and TR/PASP all measured and normal. If e′ is normal and E/e′ or TR/PASP was not measured, the second-stage findings are used. E/e′ is not used when e′ was not measured.",
       },
       { type: "heading", text: "Core findings" },
       tri("eReduced", "Reduced e' (septal ≤ 6, lateral ≤ 7, or average ≤ 6.5 cm/s)"),

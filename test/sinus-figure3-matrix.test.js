@@ -62,20 +62,20 @@ const LITERALS = [
   ["AMM", "low", "positive", "Grade 1", "Normal", false],
   ["AMM", "high", "negative", "Normal LAP", "Normal", false],
   ["MAM", "high", "positive", "Verify measurements", null, true],
-  ["MMA", "high", "negative", "Normal LAP", "Normal", false],
+  ["MMA", "high", "negative", "Insufficient data for grading LV diastolic function", null, true],
 
   // One or two measured normal, nothing abnormal. Normal diastolic function
   // remains possible, so an abnormal tie-breaker cannot raise LAP.
   // E/A at or below 0.8 with e' the missing variable: both completions have
   // normal LAP (normal diastolic function, or grade 1). The grade is ambiguous.
-  ["NNM", "high", "positive", "Normal diastolic function", "Normal", false],
-  ["NNM", "high", "negative", "Normal diastolic function", "Normal", false],
-  ["NNM", "high", "none", "Normal diastolic function", "Normal", false],
+  ["NNM", "high", "positive", "Grade 2", "Mild to moderate increase", false],
+  ["NNM", "high", "negative", "Normal LAP", "Normal", false],
+  ["NNM", "high", "none", "Indeterminate", null, true],
   ["MNN", "low", "none", "Verify measurements", null, true],
   ["MNN", "high", "none", "Verify measurements", null, true],
   ["MNN", "high", "negative", "Verify measurements", null, true],
-  ["NMM", "high", "positive", "Normal diastolic function", "Normal", false],
-  ["MMM", "missing", "positive", "Indeterminate", null, true],
+  ["NMM", "high", "positive", "Grade 2", "Mild to moderate increase", false],
+  ["MMM", "missing", "positive", "Insufficient data for grading LV diastolic function", null, true],
 ];
 
 function numericInput(code, ea, second) {
@@ -350,7 +350,12 @@ test("EchoGuide missing-core rule: an unmeasured core finding is not abnormal", 
     for (const out of [assessStandard(numeric), gradeStandard(bedside)]) {
       assert.equal(out.grade, grade);
       assert.equal(out.lap ?? null, lap);
-      if (grade === "Indeterminate" || grade === "Indeterminate grade" || grade === "Verify measurements") {
+      if (
+        grade === "Indeterminate" ||
+        grade === "Indeterminate grade" ||
+        grade === "Verify measurements" ||
+        grade === "Insufficient data for grading LV diastolic function"
+      ) {
         assert.equal(out.indeterminate, true);
       }
     }

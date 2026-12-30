@@ -103,10 +103,10 @@ test("Figure 3 E/e' and TR/PASP boundaries", () => {
   assert.equal(trPaspIncreased({}).increased, null);
 });
 
-test("empty standard input is indeterminate, not normal diastolic function", () => {
+test("empty standard input is insufficient data, not normal diastolic function", () => {
   const out = assessStandard({});
   assert.equal(out.indeterminate, true);
-  assert.equal(out.grade, "Indeterminate");
+  assert.equal(out.grade, "Insufficient data for grading LV diastolic function");
   assert.notEqual(out.grade, "Normal diastolic function");
 });
 
@@ -130,9 +130,9 @@ test("Figure 3: a missing core variable is treated as not abnormal", () => {
     lateralEPrime: 11,
     averageEe: 8,
   });
-  assert.equal(out.grade, "Normal diastolic function");
-  assert.equal(out.lap, "Normal");
-  assert.equal(out.indeterminate, false);
+  assert.equal(out.grade, "Indeterminate");
+  assert.equal(out.indeterminate, true);
+  assert.notEqual(out.grade, "Normal diastolic function");
 
   const blocked = assessStandard({ averageEe: 8, tr: 2.2 });
   assert.equal(blocked.grade, "Verify measurements");

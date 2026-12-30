@@ -11,7 +11,7 @@
     },
     {
       "id": "double-ea",
-      "rule": "EchoGuide asks E/A again after supplemental methods (EARatio2). This calculator reuses the E/A already entered. A leaf that sets the first E/A and the second E/A to contradictory values is not expressible here."
+      "rule": "Eight EchoGuide leaves ask E/A again after supplemental methods. The first E/A is > 0.8 and the second E/A is N/A or fusion. This calculator has one E/A field and reuses the value already entered, so those eight leaves are not expressible."
     },
     {
       "id": "supplemental-not-available",

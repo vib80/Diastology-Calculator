@@ -603,20 +603,25 @@ export function assessStandard(input = {}) {
       extra: { figure2: dd },
     });
   }
-  if (core.every(([, status]) => status === null)) {
-    return indeterminate(
-      "No measurements entered. An empty field is not a normal value.",
-      "Figure 3",
-    );
+  if (e.reduced === null && ee.increased === null) {
+    return result({
+      grade: "Insufficient data for grading LV diastolic function",
+      lap: null,
+      reason: "Insufficient data for grading LV diastolic function",
+      criteria,
+      note: ageNote,
+      figure: "Figure 3",
+      indeterminate: true,
+      extra: { figure2: dd },
+    });
   }
 
   const count = abnormal.length;
-  if (count === 0) {
+  if (count === 0 && ee.increased === false && tr.increased === false) {
     return result({
       grade: "Normal diastolic function",
       lap: "Normal",
-      reason:
-        "No measured core variable is abnormal. A core variable that was not measured is treated as not abnormal.",
+      reason: "e', E/e', and TR velocity or PASP were measured and none is abnormal.",
       criteria,
       note: ageNote,
       figure: "Figure 3",

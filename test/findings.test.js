@@ -19,13 +19,12 @@ const core = {
   trIncreased: "absent",
 };
 
-test("untouched standard form is indeterminate, never normal", () => {
+test("untouched standard form is insufficient data, never normal", () => {
   const out = gradeStandard({});
-  assert.equal(out.grade, "Indeterminate");
+  assert.equal(out.grade, "Insufficient data for grading LV diastolic function");
   assert.equal(out.indeterminate, true);
   assert.equal(out.lap, null);
   assert.notEqual(out.grade, "Normal diastolic function");
-  assert.deepEqual(out.missing, ["Reduced e'", "Increased E/e'", "TR velocity or PASP"]);
 });
 
 test("standard pathway: measured present and absent findings keep the previous grades", () => {
@@ -89,9 +88,10 @@ function grade2Input() {
 
 test("standard pathway treats a missing core finding as not abnormal", () => {
   const missingCore = gradeStandard({ eReduced: "absent", eeIncreased: "absent" });
-  assert.equal(missingCore.grade, "Normal diastolic function");
-  assert.equal(missingCore.lap, "Normal");
-  assert.equal(missingCore.indeterminate, false);
+  assert.equal(missingCore.grade, "Indeterminate");
+  assert.equal(missingCore.indeterminate, true);
+  assert.notEqual(missingCore.grade, "Normal diastolic function");
+  assert.equal(needsSecond({ eReduced: "absent", eeIncreased: "absent" }), true);
 
   const blocked = gradeStandard({ eReduced: "unknown", eeIncreased: "absent", trIncreased: "absent" });
   assert.equal(blocked.grade, "Verify measurements");
@@ -135,6 +135,9 @@ test("standard pathway treats a missing core finding as not abnormal", () => {
 test("second-stage controls appear only after the core branch needs them", () => {
   assert.equal(needsSecond({}), false);
   assert.equal(needsSecond(core), false);
+  assert.equal(needsSecond({ eReduced: "absent", eeIncreased: "absent", trIncreased: "unknown" }), true);
+  assert.equal(needsSecond({ eReduced: "absent", eeIncreased: "unknown", trIncreased: "absent" }), true);
+  assert.equal(needsSecond({ eReduced: "absent", eeIncreased: "unknown", trIncreased: "unknown" }), true);
   assert.equal(needsSecond({ ...grade2Input(), eaBand: "ge2" }), false);
   assert.equal(needsSecond({ ...core, eReduced: "present", eaBand: "le08" }), false);
   assert.equal(needsSecond({ ...core, eReduced: "present" }), false);
