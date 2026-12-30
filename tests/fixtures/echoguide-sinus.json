@@ -1,0 +1,22 @@
+{
+  "source": "https://echoguide.asecho.org/lvdf-diastology",
+  "capturedAt": null,
+  "reachable": false,
+  "reason": "EchoGuide could not be driven from this VM. https://echoguide.asecho.org/lvdf-diastology returned a Cloudflare challenge (HTTP 403, title \"Just a moment...\"). The challenge did not clear in headless Chrome, and a single click on \"Verify you are human\" stayed on \"Verifying you are human\" (Ray ID a71e2d1fcb8d316d). No diagnosis text was captured, so leaves is empty. Re-run scripts/capture-echoguide.mjs from a machine that can open the calculator, then run npm test.",
+  "expectedLeafCount": 138,
+  "exceptions": [
+    {
+      "id": "isolated-tr",
+      "rule": "Isolated increased TR/PASP with e' normal and E/e' normal keeps Figure 3 second-stage routing and adds the non-cardiac pulmonary hypertension caution. EchoGuide redirects this leaf to a pulmonary-hypertension path."
+    },
+    {
+      "id": "double-ea",
+      "rule": "Eight EchoGuide leaves ask E/A again after supplemental methods. The first E/A is > 0.8 and the second E/A is N/A or fusion. This calculator has one E/A field and reuses the value already entered, so those eight leaves are not expressible."
+    },
+    {
+      "id": "supplemental-not-available",
+      "rule": "The bedside form adds a supplemental choice, Not available, which EchoGuide does not offer. That choice is indeterminate and is not an EchoGuide leaf."
+    }
+  ],
+  "leaves": []
+}

@@ -103,10 +103,10 @@ test("Figure 3 E/e' and TR/PASP boundaries", () => {
   assert.equal(trPaspIncreased({}).increased, null);
 });
 
-test("empty standard input is indeterminate, not normal diastolic function", () => {
+test("empty standard input is insufficient data, not normal diastolic function", () => {
   const out = assessStandard({});
   assert.equal(out.indeterminate, true);
-  assert.equal(out.grade, "Indeterminate");
+  assert.equal(out.grade, "Insufficient data for grading LV diastolic function");
   assert.notEqual(out.grade, "Normal diastolic function");
 });
 
@@ -124,13 +124,20 @@ test("Figure 3: all three core variables normal is normal diastolic function", (
   assert.equal(out.note, null);
 });
 
-test("Figure 3: a missing core variable is not called normal", () => {
+test("Figure 3: a missing core variable is treated as not abnormal", () => {
   const out = assessStandard({
     septalEPrime: 9,
     lateralEPrime: 11,
     averageEe: 8,
   });
+  assert.equal(out.grade, "Indeterminate");
   assert.equal(out.indeterminate, true);
+  assert.notEqual(out.grade, "Normal diastolic function");
+
+  const blocked = assessStandard({ averageEe: 8, tr: 2.2 });
+  assert.equal(blocked.grade, "Verify measurements");
+  assert.match(blocked.reason, /E\/e' cannot be calculated without e'/);
+  assert.equal(blocked.indeterminate, true);
 });
 
 test("Figure 3: three abnormal variables grade on E/A, including the E/A = 2 boundary", () => {
@@ -324,7 +331,8 @@ test("Figure 3: missing second-stage data stays indeterminate unless a supplemen
     tr: 2.1,
     valsalvaEaDecreasePct: 49.9,
   });
-  assert.equal(notEnoughValsalva.indeterminate, true);
+  assert.equal(notEnoughValsalva.grade, "Normal LAP");
+  assert.equal(notEnoughValsalva.indeterminate, false);
 
   const arBoundary = assessStandard({
     lateralEe: 13,
@@ -333,7 +341,7 @@ test("Figure 3: missing second-stage data stays indeterminate unless a supplemen
     pasp: 20,
     arMinusA: 30,
   });
-  assert.equal(arBoundary.indeterminate, true);
+  assert.equal(arBoundary.grade, "Normal LAP");
 
   const arPositive = assessStandard({
     lateralEe: 13,
@@ -350,11 +358,11 @@ test("Figure 3: missing second-stage data stays indeterminate unless a supplemen
 test("Figure 3 supplemental method boundaries", () => {
   const base = { septalEPrime: 10, lateralEPrime: 12, septalEe: 15, tr: 2.0, ea: 1 };
   assert.equal(assessStandard({ ...base, prEdv: 2 }).grade, "Grade 2");
-  assert.equal(assessStandard({ ...base, prEdv: 1.99 }).indeterminate, true);
+  assert.equal(assessStandard({ ...base, prEdv: 1.99 }).grade, "Normal LAP");
   assert.equal(assessStandard({ ...base, padp: 16 }).grade, "Grade 2");
-  assert.equal(assessStandard({ ...base, padp: 15.99 }).indeterminate, true);
+  assert.equal(assessStandard({ ...base, padp: 15.99 }).grade, "Normal LAP");
   assert.equal(assessStandard({ ...base, lWave: 50 }).grade, "Grade 2");
-  assert.equal(assessStandard({ ...base, lWave: 49 }).indeterminate, true);
+  assert.equal(assessStandard({ ...base, lWave: 49 }).grade, "Normal LAP");
 });
 
 test("LARS is ignored when GLS is > 18% with preserved EF, or MR is significant", () => {

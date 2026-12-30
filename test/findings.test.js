@@ -19,13 +19,12 @@ const core = {
   trIncreased: "absent",
 };
 
-test("untouched standard form is indeterminate, never normal", () => {
+test("untouched standard form is insufficient data, never normal", () => {
   const out = gradeStandard({});
-  assert.equal(out.grade, "Indeterminate");
+  assert.equal(out.grade, "Insufficient data for grading LV diastolic function");
   assert.equal(out.indeterminate, true);
   assert.equal(out.lap, null);
   assert.notEqual(out.grade, "Normal diastolic function");
-  assert.deepEqual(out.missing, ["Reduced e'", "Increased E/e'", "TR velocity or PASP"]);
 });
 
 test("standard pathway: measured present and absent findings keep the previous grades", () => {
@@ -87,15 +86,22 @@ function grade2Input() {
   };
 }
 
-test("standard pathway stays indeterminate when a required finding is not measured", () => {
+test("standard pathway treats a missing core finding as not abnormal", () => {
   const missingCore = gradeStandard({ eReduced: "absent", eeIncreased: "absent" });
+  assert.equal(missingCore.grade, "Indeterminate");
   assert.equal(missingCore.indeterminate, true);
-  assert.deepEqual(missingCore.missing, ["TR velocity or PASP"]);
   assert.notEqual(missingCore.grade, "Normal diastolic function");
+  assert.equal(needsSecond({ eReduced: "absent", eeIncreased: "absent" }), true);
+
+  const blocked = gradeStandard({ eReduced: "unknown", eeIncreased: "absent", trIncreased: "absent" });
+  assert.equal(blocked.grade, "Verify measurements");
+  assert.match(blocked.reason, /E\/e' cannot be calculated without e'/);
+  assert.equal(blocked.indeterminate, true);
 
   const oneAbnormalGap = gradeStandard({ eReduced: "present", eeIncreased: "absent" });
   assert.equal(oneAbnormalGap.indeterminate, true);
-  assert.deepEqual(oneAbnormalGap.missing, ["TR velocity or PASP"]);
+  assert.equal(oneAbnormalGap.lap, null);
+  assert.ok(oneAbnormalGap.missing.includes("E/A ratio"));
 
   const needEa = gradeStandard({ ...core, eReduced: "present" });
   assert.equal(needEa.grade, "Indeterminate");
@@ -113,7 +119,7 @@ test("standard pathway stays indeterminate when a required finding is not measur
     eaBand: "mid",
   });
   assert.equal(needSecond.indeterminate, true);
-  assert.deepEqual(needSecond.missing, ["LARS", "Pulmonary vein S/D", "LAVi", "IVRT"]);
+  assert.deepEqual(needSecond.missing, ["LARS", "Pulmonary vein S/D", "LAVi", "IVRT", "Supplemental methods"]);
   assert.notEqual(needSecond.grade, "Normal LAP");
 
   const oneNegative = gradeStandard({
@@ -129,10 +135,21 @@ test("standard pathway stays indeterminate when a required finding is not measur
 test("second-stage controls appear only after the core branch needs them", () => {
   assert.equal(needsSecond({}), false);
   assert.equal(needsSecond(core), false);
+  assert.equal(needsSecond({ eReduced: "absent", eeIncreased: "absent", trIncreased: "unknown" }), true);
+  assert.equal(needsSecond({ eReduced: "absent", eeIncreased: "unknown", trIncreased: "absent" }), true);
+  assert.equal(needsSecond({ eReduced: "absent", eeIncreased: "unknown", trIncreased: "unknown" }), true);
   assert.equal(needsSecond({ ...grade2Input(), eaBand: "ge2" }), false);
   assert.equal(needsSecond({ ...core, eReduced: "present", eaBand: "le08" }), false);
   assert.equal(needsSecond({ ...core, eReduced: "present" }), false);
   assert.equal(needsSecond({ eReduced: "present", eeIncreased: "absent" }), false);
+  assert.equal(
+    needsSecond({ eReduced: "present", eeIncreased: "absent", trIncreased: "unknown", eaBand: "mid" }),
+    true,
+  );
+  assert.equal(
+    needsSecond({ eReduced: "present", eeIncreased: "present", trIncreased: "unknown" }),
+    true,
+  );
   assert.equal(needsSecond({ ...core, eReduced: "present", eaBand: "mid" }), true);
   assert.equal(needsSecond({ ...core, eReduced: "present", eeIncreased: "present" }), true);
   assert.equal(

@@ -13,7 +13,7 @@
  * recommendation was identified (checked November 2026). An ASE reference booklet
  * listed with a later publishing date does not replace this JASE document.
  *
- * Blank measurements are missing. They are never treated as normal.
+ * Blank measurements are missing. On the sinus-rhythm path, a missing core variable is treated as not abnormal, matching EchoGuide. E/e' is not used when e' was not measured.
  */
 
 export const GUIDELINE = {
@@ -399,16 +399,27 @@ function adjudicate(input) {
       );
     }
   } else if (sdHigh === true) {
-    reliableNegatives.push(
-      sd !== null
-        ? "Pulmonary vein S/D > 0.67"
-        : "Pulmonary vein systolic filling fraction > 40%",
-    );
+    if (input.lvef === "preserved") {
+      notes.push(
+        "Pulmonary vein S/D > 0.67 was not treated as normal LAP because LVEF is preserved. In normal LVEF the ratio can be > 0.67 despite elevated LAP. Section 11 asks for IVRT, and if IVRT is not available, a supplemental method.",
+      );
+    } else {
+      reliableNegatives.push(
+        sd !== null
+          ? "Pulmonary vein S/D > 0.67"
+          : "Pulmonary vein systolic filling fraction > 40%",
+      );
+    }
   }
 
   if (input.lvef === "preserved" && lars !== null && !larsNote && lars <= 18) {
     notes.push(
-      "LARS ≤ 18% is specific but can be insensitive when LVEF is normal (Section 11).",
+      "LARS ≤ 18% is a specific sign of elevated LAP. With preserved LVEF the same cutoff can be insensitive (Section 11).",
+    );
+  }
+  if (input.lvef === "preserved" && lars !== null && !larsNote && lars > 18) {
+    notes.push(
+      "LARS is above 18%, so it does not meet the Figure 3 cutoff. With preserved LVEF that cutoff can be insensitive, and a higher value excludes elevated LAP less securely (Section 11).",
     );
   }
 
@@ -569,43 +580,55 @@ export function assessStandard(input = {}) {
     ["TR/PASP", tr.increased, tr.basis === "PASP" ? "PASP ≥ 35 mm Hg" : "TR velocity ≥ 2.8 m/s"],
   ];
   const abnormal = core.filter(([, status]) => status === true);
-  const missing = core.filter(([, status]) => status === null);
   abnormal.forEach(([, , label]) => criteria.push(label));
-
-  if (core.every(([, status]) => status === null) && ea === null) {
-    return indeterminate(
-      "No measurements entered. An empty field is not a normal value.",
-      "Figure 3",
-    );
-  }
-  if (abnormal.length === 0 && missing.length === 3) {
-    return indeterminate(
-      "The three Figure 3 core variables were not measured, so diastolic function cannot be called normal.",
-      "Figure 3",
-    );
-  }
-
   const dd = assessDiastolicDysfunction(input);
   const ageNote = ageSpecificNote(input, ea);
+  const isolatedTr = tr.increased === true && e.reduced !== true && ee.increased !== true;
+  const caution =
+    "Isolated increased TR/PASP: exclude non-cardiac pulmonary hypertension before applying this algorithm.";
+  const withCaution = (out) => {
+    if (!isolatedTr) return out;
+    return { ...out, note: [out.note, caution].filter(Boolean).join(" ") };
+  };
 
-  if (abnormal.length === 0 && missing.length === 0) {
-    const figure2Note =
-      dd.present === true
-        ? `Figure 3 classifies this study as normal diastolic function because e', E/e', and TR/PASP are all normal. Figure 2 is also positive: ${dd.reason} TR velocity is not a Figure 2 marker. Report both and reconcile them.`
-        : null;
+  if (e.reduced === null && ee.increased !== null) {
     return result({
-      grade: "Normal diastolic function",
-      lap: "Normal",
-      reason:
-        "e' is not reduced, E/e' is not increased, and TR velocity/PASP is not increased (Figure 3, all normal).",
+      grade: "Verify measurements",
+      lap: null,
+      reason: "Verify measurements. E/e' cannot be calculated without e'.",
       criteria,
-      note: [ageNote, figure2Note].filter(Boolean).join(" ") || null,
+      note: ageNote,
       figure: "Figure 3",
+      indeterminate: true,
+      extra: { figure2: dd },
+    });
+  }
+  if (e.reduced === null && ee.increased === null) {
+    return result({
+      grade: "Insufficient data for grading LV diastolic function",
+      lap: null,
+      reason: "Insufficient data for grading LV diastolic function",
+      criteria,
+      note: ageNote,
+      figure: "Figure 3",
+      indeterminate: true,
       extra: { figure2: dd },
     });
   }
 
-  if (abnormal.length >= 3) {
+  const count = abnormal.length;
+  if (count === 0 && ee.increased === false && tr.increased === false) {
+    return result({
+      grade: "Normal diastolic function",
+      lap: "Normal",
+      reason: "e', E/e', and TR velocity or PASP were measured and none is abnormal.",
+      criteria,
+      note: ageNote,
+      figure: "Figure 3",
+      extra: { figure2: dd },
+    });
+  }
+  if (count === 3) {
     const graded = gradeElevated(ea);
     return result({
       grade: graded.grade,
@@ -619,54 +642,83 @@ export function assessStandard(input = {}) {
     });
   }
 
-  if (abnormal.length === 1 && missing.length > 0) {
+  const onlyReducedE = count === 1 && e.reduced === true;
+  const lowEa = eaIsReduced(ea, input);
+  if (onlyReducedE && ea === null) {
     return indeterminate(
-      "One core variable is abnormal and another was not measured. Figure 3 uses a different branch for a single abnormality than for two abnormalities, so LAP cannot be assigned.",
+      "Only e' is reduced. E/A is required: an E/A at or below the low cutoff is grade 1 with normal LAP, and a higher E/A needs LARS, pulmonary vein S/D, LAVi, or IVRT.",
       "Figure 3",
       criteria,
       ageNote,
     );
   }
+  if (onlyReducedE && lowEa) {
+    const lowLabel = input.ageSpecific
+      ? "E/A is below the Table 5 age-specific floor"
+      : "E/A ≤ 0.8";
+    return result({
+      grade: "Grade 1",
+      lap: "Normal",
+      reason: `Only e' is reduced, the other measured core variables are not abnormal, and ${lowLabel}. A core variable that was not measured is treated as not abnormal.`,
+      criteria: [...criteria, lowLabel],
+      note: ageNote,
+      figure: "Figure 3",
+      extra: { figure2: dd },
+    });
+  }
 
-  if (abnormal.length === 0 && missing.length > 0) {
-    return indeterminate(
-      "No core variable is abnormal, but at least one was not measured. Figure 3 calls diastolic function normal only when all three are normal.",
-      "Figure 3",
-      criteria,
-      ageNote,
+  return withCaution(resolveSecondStage(input, criteria, ea, dd, ageNote));
+}
+
+function classifySecond(out) {
+  if (!out) return { status: "unavailable", source: "none" };
+  const source = out.figure === "Figure 3 footnote" ? "supplemental" : "second";
+  if (out.grade === "Normal LAP" && out.lap === "Normal") return { status: "normal", source };
+  if (
+    out.lap === "Increased" ||
+    out.lap === "Mild to moderate increase" ||
+    out.lap === "Marked increase"
+  ) {
+    return { status: "elevated", source };
+  }
+  return { status: "unavailable", source: "none" };
+}
+
+function withLead(out, sentence, gapNote) {
+  return result({
+    grade: out.grade,
+    lap: out.lap,
+    reason: `${sentence} ${out.reason}`,
+    criteria: out.criteria,
+    note: [out.note, gapNote].filter(Boolean).join(" ") || null,
+    figure: out.figure,
+    indeterminate: out.indeterminate,
+    extra: out.extra,
+  });
+}
+
+function conflictingReason(decision, gap) {
+  const classes = new Set(decision.classes);
+  const parts = ["Figure 3 does not give one LAP conclusion for this combination."];
+  if (gap.length) parts.push(`${gap.join(" and ")} was not measured.`);
+  if (classes.has("normal-df") && classes.has("elevated")) {
+    parts.push(
+      "One completion is normal diastolic function, which does not use second-stage parameters. Another completion has increased LAP.",
+    );
+  } else if (classes.has("grade1") && classes.has("elevated")) {
+    parts.push(
+      "Grade 1, with normal LAP, is still possible. It requires reduced e' as the only core abnormality and an E/A at or below the low cutoff. Another completion has increased LAP.",
+    );
+  } else if (classes.has("normal-lap") && classes.has("elevated")) {
+    parts.push(
+      "The tie-breakers were not available, so LAP was not taken from an assumed value of the unmeasured core variable.",
+    );
+  } else {
+    parts.push(
+      "LARS, pulmonary vein S/D, LAVi, and IVRT were not available as reliable measurements, and no supplemental method was positive. LAP is not called normal while a completion with increased LAP is still possible.",
     );
   }
-
-  const onlyReducedE =
-    abnormal.length === 1 && abnormal[0][0] === "e'" && missing.length === 0;
-
-  if (onlyReducedE) {
-    const low = eaIsReduced(ea, input);
-    if (low === null) {
-      return indeterminate(
-        "Only e' is reduced. E/A is required: an E/A at or below the low cutoff is grade 1 with normal LAP, and a higher E/A needs LARS, pulmonary vein S/D, LAVi, or IVRT.",
-        "Figure 3",
-        criteria,
-        ageNote,
-      );
-    }
-    if (low === true) {
-      const lowLabel = input.ageSpecific
-        ? "E/A is below the Table 5 age-specific floor"
-        : "E/A ≤ 0.8";
-      return result({
-        grade: "Grade 1",
-        lap: "Normal",
-        reason: `Only e' is reduced, E/e' and TR/PASP are not increased, and ${lowLabel}.`,
-        criteria: [...criteria, lowLabel],
-        note: ageNote,
-        figure: "Figure 3",
-        extra: { figure2: dd },
-      });
-    }
-  }
-
-  return resolveSecondStage(input, criteria, ea, dd, ageNote);
+  return parts.join(" ");
 }
 
 function resolveSecondStage(input, criteria, ea, dd, ageNote) {
@@ -726,8 +778,21 @@ function resolveSecondStage(input, criteria, ea, dd, ageNote) {
     });
   }
 
+  if (supp.measured > 0) {
+    return result({
+      grade: "Normal LAP",
+      lap: "Normal",
+      reason:
+        "Second-stage parameters were unavailable or unreliable, and every supplemental method that was measured is not positive. This is not grade 1.",
+      criteria,
+      note: [ageNote, ...adj.notes].filter(Boolean).join(" ") || null,
+      figure: "Figure 3 footnote",
+      extra: { figure2: dd },
+    });
+  }
+
   return indeterminate(
-    "Core findings are inconclusive, and LARS, pulmonary vein S/D, LAVi, and IVRT were not available as reliable measurements. Supplemental methods (PR end-diastolic velocity, PA diastolic pressure, L-wave, Ar−A, Valsalva) were also not positive. LAP is not called normal when those data are missing.",
+    "Core findings are inconclusive, and LARS, pulmonary vein S/D, LAVi, and IVRT were not available as reliable measurements. Supplemental methods were not available.",
     "Figure 3",
     criteria,
     [ageNote, ...adj.notes].filter(Boolean).join(" ") || null,
